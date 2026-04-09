@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import {
   BarChart,
@@ -23,66 +24,136 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { Badge } from "../components/ui/badge";
-import {
-  monthlyRevenueData,
-  ordersByStatusData,
-  mockProducts,
-  mockOrders,
-} from "../utils/mockData";
-import { TrendingUp, TrendingDown, DollarSign, Package } from "lucide-react";
+import { TrendingUp, TrendingDown, IndianRupee, Package } from "lucide-react";
+
+const COLORS = ["#00eaceed", "#8b5cf6", "#f59e0b", "#ef4444", "#10b981"];
 
 export function Reports() {
-  // Calculate top products by revenue
-  const productRevenue = mockOrders.reduce((acc, order) => {
-    order.items.forEach((item) => {
-      const existing = acc.find((p) => p.name === item.productName);
-      if (existing) {
-        existing.revenue += item.price * item.quantity;
-        existing.quantity += item.quantity;
-      } else {
-        acc.push({
-          name: item.productName,
-          revenue: item.price * item.quantity,
-          quantity: item.quantity,
+  const [totalRevenue, setTotalRevenue] = useState(0);
+  const [avgOrderValue, setAvgOrderValue] = useState(0);
+  const [productsSold, setProductsSold] = useState(0);
+  const [topProducts, setTopProducts] = useState<any[]>([]);
+  const [ordersByStatus, setOrdersByStatus] = useState<any[]>([]);
+  const [monthlyData, setMonthlyData] = useState<any[]>([]);
+  const [lowStockProducts, setLowStockProducts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    try {
+      const [ordersRes, productsRes] = await Promise.all([
+        fetch(`${import.meta.env.VITE_API_URL}/api/orders`),
+        fetch(`${import.meta.env.VITE_API_URL}/api/products?includeInactive=true`),
+      ]);
+
+      const orders = await ordersRes.json();
+      const products = await productsRes.json();
+
+      console.log("Orders:", orders);
+      console.log("Products:", products);
+
+      const revenue = orders.reduce((sum: number, o: any) => sum + (o.total || 0), 0);
+      const avgValue = orders.length > 0 ? revenue / orders.length : 0;
+
+      const totalQty = orders.reduce((sum: number, o: any) => {
+        return sum + (o.products?.reduce((s: number, p: any) => s + (p.quantity || 1), 0) || 0);
+      }, 0);
+
+      setTotalRevenue(revenue);
+      setAvgOrderValue(avgValue);
+      setProductsSold(totalQty);
+
+      const statusCounts = orders.reduce((acc: any, o: any) => {
+        const status = o.status || "Pending";
+        acc[status] = (acc[status] || 0) + 1;
+        return acc;
+      }, {});
+      const statusData = Object.entries(statusCounts).map(([name, value], index) => ({
+        name,
+        value,
+        fill: COLORS[index % COLORS.length],
+      }));
+      setOrdersByStatus(statusData);
+
+      const productRevenue: any = {};
+      orders.forEach((order: any) => {
+        (order.products || []).forEach((item: any) => {
+          if (!productRevenue[item.name]) {
+            productRevenue[item.name] = { name: item.name, revenue: 0, quantity: 0 };
+          }
+          productRevenue[item.name].revenue += (item.price || 0) * (item.quantity || 1);
+          productRevenue[item.name].quantity += item.quantity || 1;
         });
+      });
+      const top5 = Object.values(productRevenue)
+        .sort((a: any, b: any) => b.revenue - a.revenue)
+        .slice(0, 5);
+      setTopProducts(top5);
+
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const currentMonth = new Date().getMonth();
+      const last6Months: string[] = [];
+      for (let i = 5; i >= 0; i--) {
+        const monthIndex = (currentMonth - i + 12) % 12;
+        last6Months.push(months[monthIndex]);
       }
-    });
-    return acc;
-  }, [] as { name: string; revenue: number; quantity: number }[]);
 
-  const topProducts = productRevenue
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 5);
+      const monthlyChartData = last6Months.map(month => {
+        const monthOrders = orders.filter((o: any) => {
+          const orderDate = new Date(o.createdAt);
+          const orderMonth = months[orderDate.getMonth()];
+          return orderMonth === month;
+        });
+        return {
+          month,
+          revenue: monthOrders.reduce((sum: number, o: any) => sum + (o.total || 0), 0),
+          orders: monthOrders.length,
+          growth: 0,
+        };
+      });
+      setMonthlyData(monthlyChartData);
 
-  // Sales trends by month
-  const salesTrends = monthlyRevenueData.map((data) => ({
-    ...data,
-    orders: 0,
-    growth: 0,
-  }));
+      const lowStock = products.filter((p: any) => p.stock <= 10);
+      setLowStockProducts(lowStock);
+
+      setLoading(false);
+    } catch (error) {
+      console.error("Error fetching data:", error);
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <p>Loading...</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
+    <div className="space-y-4 sm:space-y-6">
       <div>
-        <h1 className="mb-1">Reports & Analytics</h1>
-        <p className="text-gray-600">Business insights and performance metrics</p>
+        <h1 className="text-lg sm:text-xl font-semibold mb-1">Reports & Analytics</h1>
+        <p className="text-sm text-gray-600">Business insights and performance metrics</p>
       </div>
 
-      {/* Key Metrics */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-gray-600">
               Total Revenue
             </CardTitle>
-            <DollarSign className="w-4 h-4 text-gray-400" />
+            <IndianRupee className="w-4 h-4 text-gray-400" />
           </CardHeader>
           <CardContent>
-            <div className="font-semibold text-2xl">₹0</div>
+            <div className="font-semibold text-2xl">₹{totalRevenue.toLocaleString()}</div>
             <p className="text-xs text-green-600 flex items-center gap-1 mt-1">
               <TrendingUp className="w-3 h-3" />
-              0% from last period
+              From all orders
             </p>
           </CardContent>
         </Card>
@@ -92,13 +163,13 @@ export function Reports() {
             <CardTitle className="text-sm font-medium text-gray-600">
               Average Order Value
             </CardTitle>
-            <DollarSign className="w-4 h-4 text-gray-400" />
+            <IndianRupee className="w-4 h-4 text-gray-400" />
           </CardHeader>
           <CardContent>
-            <div className="font-semibold text-2xl">₹0</div>
+            <div className="font-semibold text-2xl">₹{avgOrderValue.toLocaleString()}</div>
             <p className="text-xs text-green-600 flex items-center gap-1 mt-1">
               <TrendingUp className="w-3 h-3" />
-              0% from last month
+              Per order
             </p>
           </CardContent>
         </Card>
@@ -106,15 +177,15 @@ export function Reports() {
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-gray-600">
-              Conversion Rate
+              Total Orders
             </CardTitle>
             <TrendingUp className="w-4 h-4 text-gray-400" />
           </CardHeader>
           <CardContent>
-            <div className="font-semibold text-2xl">0%</div>
-            <p className="text-xs text-red-600 flex items-center gap-1 mt-1">
-              <TrendingDown className="w-3 h-3" />
-              0% from last month
+            <div className="font-semibold text-2xl">{ordersByStatus.reduce((s, o) => s + o.value, 0)}</div>
+            <p className="text-xs text-green-600 flex items-center gap-1 mt-1">
+              <TrendingUp className="w-3 h-3" />
+              All time
             </p>
           </CardContent>
         </Card>
@@ -127,25 +198,23 @@ export function Reports() {
             <Package className="w-4 h-4 text-gray-400" />
           </CardHeader>
           <CardContent>
-            <div className="font-semibold text-2xl">0</div>
+            <div className="font-semibold text-2xl">{productsSold}</div>
             <p className="text-xs text-green-600 flex items-center gap-1 mt-1">
               <TrendingUp className="w-3 h-3" />
-              0% from last month
+              Total units
             </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Charts Row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Monthly Revenue & Orders */}
         <Card className="shadow-sm">
           <CardHeader>
             <CardTitle>Revenue & Order Trends</CardTitle>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={salesTrends}>
+              <BarChart data={monthlyData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                 <XAxis dataKey="month" />
                 <YAxis yAxisId="left" />
@@ -171,14 +240,13 @@ export function Reports() {
           </CardContent>
         </Card>
 
-        {/* Growth Rate */}
         <Card className="shadow-sm">
           <CardHeader>
-            <CardTitle>Monthly Growth Rate (%)</CardTitle>
+            <CardTitle>Monthly Growth Rate</CardTitle>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={salesTrends}>
+              <LineChart data={monthlyData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                 <XAxis dataKey="month" />
                 <YAxis />
@@ -197,9 +265,7 @@ export function Reports() {
         </Card>
       </div>
 
-      {/* Charts Row 2 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Order Status Distribution */}
         <Card className="shadow-sm">
           <CardHeader>
             <CardTitle>Order Status Distribution</CardTitle>
@@ -208,7 +274,7 @@ export function Reports() {
             <ResponsiveContainer width="100%" height={300}>
               <PieChart>
                 <Pie
-                  data={ordersByStatusData}
+                  data={ordersByStatus}
                   cx="50%"
                   cy="50%"
                   labelLine={false}
@@ -219,7 +285,7 @@ export function Reports() {
                   fill="#8884d8"
                   dataKey="value"
                 >
-                  {ordersByStatusData.map((entry, index) => (
+                  {ordersByStatus.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.fill} />
                   ))}
                 </Pie>
@@ -229,7 +295,6 @@ export function Reports() {
           </CardContent>
         </Card>
 
-        {/* Top Products */}
         <Card className="shadow-sm">
           <CardHeader>
             <CardTitle>Top 5 Products by Revenue</CardTitle>
@@ -245,37 +310,44 @@ export function Reports() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {topProducts.map((product, index) => (
-                  <TableRow key={product.name}>
-                    <TableCell>
-                      <Badge
-                        className={
-                          index === 0
-                            ? "bg-yellow-500 hover:bg-yellow-600"
-                            : index === 1
-                            ? "bg-gray-400 hover:bg-gray-500"
-                            : index === 2
-                            ? "bg-orange-600 hover:bg-orange-700"
-                            : "bg-blue-500 hover:bg-blue-600"
-                        }
-                      >
-                        #0
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-medium">{product.name}</TableCell>
-                    <TableCell>0 units</TableCell>
-                    <TableCell className="font-medium">
-                      ₹0
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {topProducts.length > 0 ? (
+                  topProducts.map((product: any, index: number) => (
+                    <TableRow key={product.name || index}>
+                      <TableCell>
+                        <Badge
+                          className={
+                            index === 0
+                              ? "bg-yellow-500 hover:bg-yellow-600"
+                              : index === 1
+                              ? "bg-gray-400 hover:bg-gray-500"
+                              : index === 2
+                              ? "bg-orange-600 hover:bg-orange-700"
+                              : "bg-blue-500 hover:bg-blue-600"
+                          }
+                        >
+                          #{index + 1}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-medium">{product.name}</TableCell>
+                      <TableCell>{product.quantity} units</TableCell>
+                      <TableCell className="font-medium">
+                        ₹{product.revenue.toLocaleString()}
+                      </TableCell>
+                    </TableRow>
+                  ))
+              ) : (
+                <TableRow key="no-products">
+                  <TableCell colSpan={4} className="text-center text-gray-500">
+                    No data yet
+                  </TableCell>
+                </TableRow>
+              )}
               </TableBody>
             </Table>
           </CardContent>
         </Card>
       </div>
 
-      {/* Low Stock Alert */}
       <Card className="shadow-sm">
         <CardHeader>
           <CardTitle>Stock Alert - Low Inventory</CardTitle>
@@ -292,16 +364,15 @@ export function Reports() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {mockProducts
-                .filter((p) => p.stock <= 10)
-                .map((product) => (
-                  <TableRow key={product.id}>
-                    <TableCell className="font-medium">{product.id}</TableCell>
+              {lowStockProducts.length > 0 ? (
+                lowStockProducts.map((product: any) => (
+                  <TableRow key={product._id}>
+                    <TableCell className="font-medium">{product._id?.slice(-8)}</TableCell>
                     <TableCell className="font-medium">{product.name}</TableCell>
                     <TableCell>
-                      <Badge variant="outline">{product.category}</Badge>
+                      <Badge variant="outline">{product.category || "N/A"}</Badge>
                     </TableCell>
-                    <TableCell>0</TableCell>
+                    <TableCell>{product.stock}</TableCell>
                     <TableCell>
                       {product.stock === 0 ? (
                         <Badge className="bg-red-500 hover:bg-red-600">
@@ -314,7 +385,14 @@ export function Reports() {
                       )}
                     </TableCell>
                   </TableRow>
-                ))}
+                ))
+              ) : (
+                <TableRow key="no-low-stock">
+                  <TableCell colSpan={5} className="text-center text-gray-500">
+                    All products well stocked
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </CardContent>

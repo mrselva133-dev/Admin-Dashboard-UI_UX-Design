@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Outlet, Link, useLocation } from "react-router";
+import { Outlet, Link, useLocation, useNavigate } from "react-router";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -12,6 +12,8 @@ import {
   Bell,
   ChevronLeft,
   Menu,
+  MessageSquare,
+  Lightbulb,
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -33,17 +35,21 @@ interface OrderNotification {
 }
 
 const navItems = [
-  { path: "/", label: "Dashboard", icon: LayoutDashboard },
-  { path: "/orders", label: "Orders", icon: ShoppingCart },
-  { path: "/products", label: "Products", icon: Package },
-  { path: "/categories", label: "Categories", icon: FolderTree },
-  { path: "/customers", label: "Customers", icon: Users },
-  { path: "/reports", label: "Reports", icon: FileText },
-  { path: "/settings", label: "Settings", icon: Settings },
+  { path: "/admin", label: "Dashboard", icon: LayoutDashboard },
+  { path: "/admin/orders", label: "Orders", icon: ShoppingCart },
+  { path: "/admin/partners", label: "Partners", icon: Users },
+  { path: "/admin/products", label: "Products", icon: Package },
+  { path: "/admin/categories", label: "Categories", icon: FolderTree },
+  { path: "/admin/customers", label: "Customers", icon: Users },
+  { path: "/admin/messages", label: "Messages", icon: MessageSquare },
+  { path: "/admin/suggest-products", label: "Suggestions", icon: Lightbulb },
+  { path: "/admin/reports", label: "Reports", icon: FileText },
+  { path: "/admin/settings", label: "Settings", icon: Settings },
 ];
 
 export function DashboardLayout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [orderNotifications, setOrderNotifications] = useState<OrderNotification[]>([]);
@@ -78,10 +84,10 @@ export function DashboardLayout() {
       {/* Sidebar */}
       <aside
         className={`${
-          sidebarCollapsed ? "w-20" : "w-64"
-        } bg-white border-r border-gray-200 transition-all duration-300 flex flex-col fixed h-full z-30 lg:relative ${
+          sidebarCollapsed ? "w-16 md:w-20" : "w-56 md:w-64"
+        } bg-white border-r border-gray-200 transition-all duration-300 flex flex-col fixed h-full z-30 md:relative ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
-        } lg:translate-x-0`}
+        } md:translate-x-0`}
       >
         {/* Logo */}
         <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200">
@@ -97,7 +103,7 @@ export function DashboardLayout() {
             variant="ghost"
             size="icon"
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="hidden lg:flex"
+            className="hidden md:flex"
           >
             <ChevronLeft
               className={`w-5 h-5 transition-transform ${
@@ -140,35 +146,35 @@ export function DashboardLayout() {
       {/* Mobile menu overlay */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-black/50 z-20 lg:hidden"
+          className="fixed inset-0 bg-black/50 z-20 md:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-col overflow-hidden md:ml-0 min-w-0">
         {/* Top Navbar */}
-        <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 lg:px-6">
-          <div className="flex items-center gap-4 flex-1">
+        <header className="h-14 md:h-16 bg-white border-b border-gray-200 flex items-center justify-between px-2 md:px-6 gap-2 flex-shrink-0">
+          <div className="flex items-center gap-2 md:gap-4 flex-1 min-w-0">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden"
+              className="md:hidden flex-shrink-0 h-9 w-9"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             >
               <Menu className="w-5 h-5" />
             </Button>
             
-            <div className="relative max-w-md w-full">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <div className="relative w-full max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 flex-shrink-0" />
               <Input
-                placeholder="Search orders, products..."
-                className="pl-9 bg-gray-50 border-gray-200"
+                placeholder="Search..."
+                className="pl-9 bg-gray-50 border-gray-200 text-sm h-9"
               />
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 md:gap-3 flex-shrink-0">
             {/* Notifications */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -231,7 +237,7 @@ export function DashboardLayout() {
                 <DropdownMenuItem>Profile</DropdownMenuItem>
                 <DropdownMenuItem>Settings</DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-red-600">
+                <DropdownMenuItem className="text-red-600" onClick={() => { localStorage.removeItem('role'); localStorage.removeItem('token'); navigate('/login'); }}>
                   Logout
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -240,7 +246,7 @@ export function DashboardLayout() {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+        <main className="flex-1 overflow-y-auto p-2 sm:p-3 md:p-4 lg:p-6 overflow-x-hidden">
           <Outlet />
         </main>
       </div>

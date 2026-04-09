@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import {
   Table,
@@ -31,55 +31,133 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { Plus, Edit, Trash2, FolderTree } from "lucide-react";
-import { mockCategories, Category } from "../utils/mockData";
 import { toast } from "sonner";
 
 export function Categories() {
-  const [categories, setCategories] = useState(mockCategories);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<any>(null);
   const [categoryName, setCategoryName] = useState("");
+  const [categoryId, setCategoryId] = useState("");
 
-  const handleAddCategory = () => {
+  useEffect(() => {
+    Promise.all([
+      fetch(`${import.meta.env.VITE_API_URL}/api/categories`),
+      fetch(`${import.meta.env.VITE_API_URL}/api/products?includeInactive=true`)
+    ])
+      .then(([catsRes, prodsRes]) => Promise.all([catsRes.json(), prodsRes.json()]))
+      .then(([categoriesData, productsData]) => {
+        setCategories(categoriesData || []);
+        setProducts(productsData || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  const generateCategoryId = () => {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    let result = '';
+    for (let i = 0; i < 6; i++) {
+      result += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return result;
+  };
+
+  const handleAddCategory = async () => {
     if (!categoryName.trim()) {
-      toast.error("Please enter a category name");
+      toast.error("Category name is required");
+      return;
+    }
+    if (categoryName.trim().length < 2) {
+      toast.error("Category name must be at least 2 characters");
       return;
     }
 
-    const newCategory: Category = {
-      id: `CAT-${String(categories.length + 1).padStart(3, "0")}`,
-      name: categoryName,
-      productCount: 0,
-    };
+    const finalCategoryId = categoryId.trim() || generateCategoryId();
 
-    setCategories([...categories, newCategory]);
-    toast.success("Category added successfully");
-    setIsAddDialogOpen(false);
-    setCategoryName("");
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/categories`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categoryId: finalCategoryId, name: categoryName })
+      });
+      const newCategoryDB = await response.json();
+      
+      if (!response.ok) {
+        toast.error(newCategoryDB.message || "Failed to add category");
+        return;
+      }
+      
+      const newCategory: any = {
+        id: newCategoryDB._id,
+        categoryId: newCategoryDB.categoryId,
+        name: newCategoryDB.name,
+        productCount: 0
+      };
+
+      setCategories([...categories, newCategory]);
+      toast.success("Category added successfully");
+      setIsAddDialogOpen(false);
+      setCategoryName("");
+      setCategoryId("");
+    } catch {
+      toast.error("Failed to add category");
+    }
   };
 
-  const handleEditCategory = () => {
-    if (!selectedCategory || !categoryName.trim()) {
-      toast.error("Please enter a category name");
+  const handleEditCategory = async () => {
+    if (!selectedCategory) return;
+    if (!categoryName.trim()) {
+      toast.error("Category name is required");
+      return;
+    }
+    if (categoryName.trim().length < 2) {
+      toast.error("Category name must be at least 2 characters");
       return;
     }
 
-    setCategories((prevCategories) =>
-      prevCategories.map((cat) =>
-        cat.id === selectedCategory.id ? { ...cat, name: categoryName } : cat
-      )
-    );
+    const finalCategoryId = categoryId.trim() || selectedCategory.categoryId || generateCategoryId();
 
-    toast.success("Category updated successfully");
-    setIsEditDialogOpen(false);
-    setCategoryName("");
-    setSelectedCategory(null);
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/categories/${selectedCategory.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categoryId: finalCategoryId, name: categoryName })
+      });
+      
+      const result = await res.json();
+      if (!res.ok) {
+        toast.error(result.message || "Failed to update category");
+        return;
+      }
+      
+      setCategories((prevCategories) =>
+        prevCategories.map((cat) =>
+          cat.id === selectedCategory.id ? { ...cat, categoryId: finalCategoryId, name: categoryName } : cat
+        )
+      );
+
+      toast.success("Category updated successfully");
+      setIsEditDialogOpen(false);
+      setCategoryName("");
+      setCategoryId("");
+      setSelectedCategory(null);
+    } catch {
+      toast.error("Failed to update category");
+    }
   };
 
-  const handleDeleteCategory = () => {
+  const handleDeleteCategory = async () => {
     if (!deleteCategoryId) return;
+
+    try {
+      await fetch(`${import.meta.env.VITE_API_URL}/api/categories/${deleteCategoryId}`, {
+        method: 'DELETE'
+      });
+    } catch {}
+
     setCategories((prevCategories) =>
       prevCategories.filter((cat) => cat.id !== deleteCategoryId)
     );
@@ -87,24 +165,25 @@ export function Categories() {
     setDeleteCategoryId(null);
   };
 
-  const openEditDialog = (category: Category) => {
+  const openEditDialog = (category: any) => {
     setSelectedCategory(category);
     setCategoryName(category.name);
+    setCategoryId(category.categoryId || "");
     setIsEditDialogOpen(true);
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Page Header */}
-      <div className="flex justify-between items-start">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
         <div>
-          <h1 className="mb-1">Category Management</h1>
-          <p className="text-gray-600">Organize products into categories</p>
+          <h1 className="text-lg sm:text-xl font-semibold mb-1">Category Management</h1>
+          <p className="text-sm text-gray-600">Organize products into categories</p>
         </div>
         <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
           <DialogTrigger asChild>
-            <Button style={{ background: "#00eaceed" }} className="text-white hover:opacity-90">
-              <Plus className="w-4 h-4 mr-2" />
+            <Button style={{ background: "#00eaceed" }} className="text-white hover:opacity-90 text-sm py-2">
+              <Plus className="w-4 h-4 mr-1.5" />
               Add Category
             </Button>
           </DialogTrigger>
@@ -117,6 +196,16 @@ export function Categories() {
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
+                <Label htmlFor="category-id">Category ID (Optional)</Label>
+                <Input
+                  id="category-id"
+                  placeholder="e.g., CAT001 (auto-generated if empty)"
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value.toUpperCase())}
+                  maxLength={10}
+                />
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="category-name">Category Name</Label>
                 <Input
                   id="category-name"
@@ -127,7 +216,7 @@ export function Categories() {
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
+              <Button variant="outline" onClick={() => { setIsAddDialogOpen(false); setCategoryName(""); setCategoryId(""); }}>
                 Cancel
               </Button>
               <Button
@@ -145,7 +234,7 @@ export function Categories() {
       {/* Categories Table */}
       <Card className="shadow-sm">
         <CardHeader>
-          <CardTitle>Categories (0)</CardTitle>
+          <CardTitle>Categories ({categories.length})</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -167,34 +256,37 @@ export function Categories() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  categories.map((category) => (
-                    <TableRow key={category.id}>
-                      <TableCell className="font-medium">{category.id}</TableCell>
-                      <TableCell className="font-medium">{category.name}</TableCell>
-                      <TableCell className="text-gray-600">
-                        0 product(s)
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEditDialog(category)}
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setDeleteCategoryId(category.id)}
-                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  categories.map((category) => {
+                    const count = products.filter((p: any) => p.category === category.name).length;
+                    return (
+                      <TableRow key={category._id}>
+                        <TableCell className="font-medium">{category._id?.slice(-8)}</TableCell>
+                        <TableCell className="font-medium">{category.name}</TableCell>
+                        <TableCell className="text-gray-600">
+                          {count} product(s)
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEditDialog(category)}
+                            >
+                              <Edit className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setDeleteCategoryId(category._id)}
+                              className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -211,6 +303,16 @@ export function Categories() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
+              <Label htmlFor="edit-category-id">Category ID (Optional)</Label>
+              <Input
+                id="edit-category-id"
+                placeholder="e.g., CAT001"
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value.toUpperCase())}
+                maxLength={10}
+              />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="edit-category-name">Category Name</Label>
               <Input
                 id="edit-category-name"
@@ -220,7 +322,7 @@ export function Categories() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+            <Button variant="outline" onClick={() => { setIsEditDialogOpen(false); setCategoryName(""); setCategoryId(""); }}>
               Cancel
             </Button>
             <Button

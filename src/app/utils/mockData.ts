@@ -8,7 +8,7 @@ export interface Order {
   address: string;
   totalAmount: number;
   items: OrderItem[];
-  status: "Pending" | "Processing" | "Delivered" | "Cancelled";
+  status: "Pending" | "Confirmed" | "Packing" | "Order Pickup" | "Delivered" | "Cancelled";
   createdAt: string;
 }
 

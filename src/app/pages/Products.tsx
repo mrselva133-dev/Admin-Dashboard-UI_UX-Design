@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import {
   Table,
@@ -39,100 +39,223 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { Search, Plus, Edit, Trash2, Package } from "lucide-react";
-import { mockProducts, mockCategories, Product } from "../utils/mockData";
 import { toast } from "sonner";
 
+const getStockBadge = (stock: number) => {
+  if (stock === 0) return <Badge variant="destructive">Out of Stock</Badge>;
+  if (stock < 10) return <Badge variant="secondary">Low Stock</Badge>;
+  return <Badge variant="default" className="bg-green-500">In Stock</Badge>;
+};
+
 export function Products() {
-  const [products, setProducts] = useState(mockProducts);
+  const [products, setProducts] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [deleteProductId, setDeleteProductId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [stockFilter, setStockFilter] = useState("all");
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-
-  // Form state
+  const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
   const [formData, setFormData] = useState({
     name: "",
     category: "",
     stock: "",
     price: "",
     status: "Active" as "Active" | "Inactive",
+    offer: "",
   });
+  const [selectedImages, setSelectedImages] = useState<File[]>([]);
+  const [imagePreviews, setImagePreviews] = useState<string[]>([]);
 
-  // Filter products
-  const filteredProducts = products.filter((product) => {
-    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
-    let matchesStock = true;
-    if (stockFilter === "available") matchesStock = product.stock > 10;
-    if (stockFilter === "low") matchesStock = product.stock > 0 && product.stock <= 10;
-    if (stockFilter === "out") matchesStock = product.stock === 0;
-    return matchesSearch && matchesCategory && matchesStock;
-  });
-
-  const getStockBadge = (_stock: number) => {
-    return <Badge className="bg-green-500 hover:bg-green-600">Available (0)</Badge>;
+  const handleStatusChange = async (productId: string, newStatus: string) => {
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL;
+      console.log(`[Status Change] PUT ${apiUrl}/api/products/${productId}`, { status: newStatus });
+      
+      const response = await fetch(`${apiUrl}/api/products/${productId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+      
+      console.log(`[Status Change] Response status:`, response.status);
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        console.error('[Status Change] Error:', errorData);
+        throw new Error(errorData.message || 'Failed to update');
+      }
+      
+      const updatedProduct = await response.json();
+      console.log('[Status Change] Updated product:', updatedProduct);
+      
+      setProducts(prevProducts =>
+        prevProducts.map(p => p._id === productId ? { ...p, status: updatedProduct.status || newStatus } : p)
+      );
+      toast.success(`Product marked as ${newStatus}`);
+    } catch (err: any) {
+      console.error('Status update error:', err);
+      toast.error(err.message || "Failed to update status");
+    }
   };
 
-  const handleAddProduct = () => {
-    if (!formData.name || !formData.category || !formData.stock || !formData.price) {
-      toast.error("Please fill all required fields");
+  useEffect(() => {
+    Promise.all([
+      fetch(`${import.meta.env.VITE_API_URL}/api/products?includeInactive=true`),
+      fetch(`${import.meta.env.VITE_API_URL}/api/categories`)
+    ])
+      .then(([prodsRes, catsRes]) => Promise.all([prodsRes.json(), catsRes.json()]))
+      .then(([productsData, categoriesData]) => {
+        setProducts(productsData || []);
+        setCategories(categoriesData || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleAddProduct = async () => {
+    if (!formData.name.trim()) {
+      toast.error("Product name is required");
+      return;
+    }
+    if (!formData.category) {
+      toast.error("Category is required");
+      return;
+    }
+    const price = parseFloat(formData.price);
+    if (isNaN(price) || price <= 0) {
+      toast.error("Price must be a positive number");
+      return;
+    }
+    const stock = parseInt(formData.stock);
+    if (isNaN(stock) || stock < 0) {
+      toast.error("Stock must be a valid number");
       return;
     }
 
-    const newProduct: Product = {
-      id: `PROD-${String(products.length + 1).padStart(3, "0")}`,
-      name: formData.name,
-      category: formData.category,
-      stock: parseInt(formData.stock),
-      price: parseFloat(formData.price),
-      status: formData.status,
-    };
+    try {
+      let imageUrls: string[] = [];
+      
+      if (selectedImages.length > 0) {
+        const formDataImg = new FormData();
+        selectedImages.forEach(file => formDataImg.append('images', file));
+        
+        const uploadRes = await fetch(`${import.meta.env.VITE_API_URL}/api/upload-multiple`, {
+          method: 'POST',
+          body: formDataImg
+        });
+        imageUrls = await uploadRes.json();
+      }
 
-    setProducts([...products, newProduct]);
-    toast.success("Product added successfully");
-    setIsAddDialogOpen(false);
-    resetForm();
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/add-product`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formData.name,
+          category: formData.category,
+          stock: parseInt(formData.stock),
+          price: parseFloat(formData.price),
+          description: '',
+          status: formData.status,
+          offer: formData.offer,
+          image: imageUrls[0] || '',
+          images: imageUrls
+        })
+      });
+      const newProduct = await response.json();
+      setProducts([...products, { ...newProduct, id: newProduct._id, status: formData.status, images: imageUrls }]);
+      toast.success("Product added successfully");
+      setIsAddDialogOpen(false);
+      resetForm();
+    } catch {
+      toast.error("Failed to add product");
+    }
   };
 
-  const handleEditProduct = () => {
-    if (!selectedProduct || !formData.name || !formData.category || !formData.stock || !formData.price) {
-      toast.error("Please fill all required fields");
+  const handleEditProduct = async () => {
+    if (!selectedProduct) return;
+    if (!formData.name.trim()) {
+      toast.error("Product name is required");
+      return;
+    }
+    if (!formData.category) {
+      toast.error("Category is required");
+      return;
+    }
+    const price = parseFloat(formData.price);
+    if (isNaN(price) || price <= 0) {
+      toast.error("Price must be a positive number");
+      return;
+    }
+    const stock = parseInt(formData.stock);
+    if (isNaN(stock) || stock < 0) {
+      toast.error("Stock must be a valid number");
       return;
     }
 
-    setProducts((prevProducts) =>
-      prevProducts.map((product) =>
-        product.id === selectedProduct.id
-          ? {
-              ...product,
-              name: formData.name,
-              category: formData.category,
-              stock: parseInt(formData.stock),
-              price: parseFloat(formData.price),
-              status: formData.status,
-            }
-          : product
-      )
-    );
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/products/${selectedProduct._id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formData.name,
+          category: formData.category,
+          stock: parseInt(formData.stock),
+          price: parseFloat(formData.price),
+          status: formData.status,
+          offer: formData.offer,
+        })
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        toast.error(errorData.message || 'Failed to update product');
+        return;
+      }
+      
+      const updated = await response.json();
+      
+      setProducts((prevProducts) =>
+        prevProducts.map((product) =>
+          product._id === selectedProduct._id
+            ? {
+                ...product,
+                name: formData.name,
+                category: formData.category,
+                stock: parseInt(formData.stock),
+                price: parseFloat(formData.price),
+                status: formData.status,
+                offer: formData.offer,
+              }
+            : product
+        )
+      );
 
-    toast.success("Product updated successfully");
-    setIsEditDialogOpen(false);
-    resetForm();
+      toast.success("Product updated successfully");
+      setIsEditDialogOpen(false);
+      resetForm();
+    } catch {
+      toast.error("Failed to update product");
+    }
   };
 
-  const handleDeleteProduct = () => {
+  const handleDeleteProduct = async () => {
     if (!deleteProductId) return;
+    
+    try {
+      await fetch(`${import.meta.env.VITE_API_URL}/api/products/${deleteProductId}`, {
+        method: 'DELETE'
+      });
+    } catch {}
+    
     setProducts((prevProducts) =>
-      prevProducts.filter((product) => product.id !== deleteProductId)
+      prevProducts.filter((product) => product._id !== deleteProductId)
     );
     toast.success("Product deleted successfully");
     setDeleteProductId(null);
   };
 
-  const openEditDialog = (product: Product) => {
+  const openEditDialog = (product: any) => {
     setSelectedProduct(product);
     setFormData({
       name: product.name,
@@ -140,6 +263,7 @@ export function Products() {
       stock: String(product.stock),
       price: String(product.price),
       status: product.status,
+      offer: product.offer || "",
     });
     setIsEditDialogOpen(true);
   };
@@ -151,22 +275,46 @@ export function Products() {
       stock: "",
       price: "",
       status: "Active",
+      offer: "",
     });
     setSelectedProduct(null);
+    setSelectedImages([]);
+    setImagePreviews([]);
   };
 
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length > 4) {
+      toast.error("Max 4 images only");
+      return;
+    }
+    setSelectedImages(files);
+    const previews = files.map(file => URL.createObjectURL(file));
+    setImagePreviews(previews);
+  };
+
+  const filteredProducts = products.filter((product) => {
+    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCategory = categoryFilter === "all" || product.category === categoryFilter;
+    let matchesStock = true;
+    if (stockFilter === "available") matchesStock = product.stock > 10;
+    if (stockFilter === "low") matchesStock = product.stock > 0 && product.stock <= 10;
+    if (stockFilter === "out") matchesStock = product.stock === 0;
+    return matchesSearch && matchesCategory && matchesStock;
+  });
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Page Header */}
-      <div className="flex justify-between items-start">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
         <div>
-          <h1 className="mb-1">Product & Stock Management</h1>
-          <p className="text-gray-600">Manage products and inventory levels</p>
+          <h1 className="text-lg sm:text-xl font-semibold mb-1">Product & Stock</h1>
+          <p className="text-sm text-gray-600">Manage products and inventory</p>
         </div>
         <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
           <DialogTrigger asChild>
-            <Button style={{ background: "#00eaceed" }} className="text-white hover:opacity-90">
-              <Plus className="w-4 h-4 mr-2" />
+            <Button style={{ background: "#00eaceed" }} className="text-white hover:opacity-90 text-sm py-2">
+              <Plus className="w-4 h-4 mr-1.5" />
               Add Product
             </Button>
           </DialogTrigger>
@@ -197,8 +345,8 @@ export function Products() {
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {mockCategories.map((cat) => (
-                      <SelectItem key={cat.id} value={cat.name}>
+                    {categories.map((cat: any) => (
+                      <SelectItem key={cat._id} value={cat.name}>
                         {cat.name}
                       </SelectItem>
                     ))}
@@ -244,6 +392,37 @@ export function Products() {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="offer">Offer (%)</Label>
+                <Input
+                  id="offer"
+                  type="number"
+                  placeholder="Enter percentage (e.g., 50)"
+                  value={formData.offer}
+                  onChange={(e) => setFormData({ ...formData, offer: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Product Images (Max 4)</Label>
+                <Input
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  onChange={handleImageChange}
+                />
+                {imagePreviews.length > 0 && (
+                  <div className="flex gap-2 mt-2">
+                    {imagePreviews.map((preview, index) => (
+                      <img
+                        key={index}
+                        src={preview}
+                        alt={`Preview ${index + 1}`}
+                        className="w-20 h-20 object-cover rounded-lg border"
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
@@ -283,8 +462,8 @@ export function Products() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Categories</SelectItem>
-                {mockCategories.map((cat) => (
-                  <SelectItem key={cat.id} value={cat.name}>
+                {categories.map((cat: any) => (
+                  <SelectItem key={cat._id} value={cat.name}>
                     {cat.name}
                   </SelectItem>
                 ))}
@@ -307,20 +486,21 @@ export function Products() {
 
       {/* Products Table */}
       <Card className="shadow-sm">
-        <CardHeader>
-          <CardTitle>Products (0)</CardTitle>
+        <CardHeader className="pb-3">
+          <CardTitle>Products ({filteredProducts.length})</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto -mx-4 px-4 sm:overflow-visible sm:px-0">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Product Name</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Stock Status</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
+                  <TableHead className="min-w-[120px]">Product Name</TableHead>
+                  <TableHead className="min-w-[100px]">Category</TableHead>
+                  <TableHead className="min-w-[80px]">Price</TableHead>
+                  <TableHead className="min-w-[100px]">Stock</TableHead>
+                  <TableHead className="min-w-[80px]">Status</TableHead>
+                  <TableHead className="min-w-[100px]">Offer</TableHead>
+                  <TableHead className="min-w-[80px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -333,30 +513,44 @@ export function Products() {
                   </TableRow>
                 ) : (
                   filteredProducts.map((product) => (
-                    <TableRow key={product.id}>
-                      <TableCell className="font-medium">{product.name}</TableCell>
+                    <TableRow key={product._id}>
+                      <TableCell className="font-medium text-sm">{product.name}</TableCell>
                       <TableCell>
-                        <Badge variant="outline">{product.category}</Badge>
+                        <Badge variant="outline" className="text-xs">{product.category}</Badge>
                       </TableCell>
-                      <TableCell className="font-medium">₹0</TableCell>
+                      <TableCell className="font-medium text-sm">₹{product.price}</TableCell>
                       <TableCell>{getStockBadge(product.stock)}</TableCell>
                       <TableCell>
-                        <Badge
-                          variant={product.status === "Active" ? "default" : "secondary"}
-                          className={
-                            product.status === "Active"
-                              ? "bg-blue-500 hover:bg-blue-600"
-                              : ""
-                          }
+                        <Select
+                          value={product.status || "Active"}
+                          onValueChange={(value) => handleStatusChange(product._id, value)}
                         >
-                          {product.status}
-                        </Badge>
+                          <SelectTrigger className={`w-24 h-7 text-xs border-0 ${
+                            product.status === "Active" 
+                              ? "bg-green-100 text-green-700 hover:bg-green-200" 
+                              : "bg-red-100 text-red-700 hover:bg-red-200"
+                          }`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Active">Active</SelectItem>
+                            <SelectItem value="Inactive">Inactive</SelectItem>
+                          </SelectContent>
+                        </Select>
                       </TableCell>
                       <TableCell>
-                        <div className="flex gap-2">
+                        {product.offer ? (
+                          <Badge className="bg-orange-500 text-white text-xs">{product.offer}% OFF</Badge>
+                        ) : (
+                          <span className="text-gray-400 text-xs">-</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex gap-1">
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="h-8 w-8 p-0"
                             onClick={() => openEditDialog(product)}
                           >
                             <Edit className="w-4 h-4" />
@@ -364,8 +558,8 @@ export function Products() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => setDeleteProductId(product.id)}
-                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                            className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
+                            onClick={() => setDeleteProductId(product._id)}
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>
@@ -406,8 +600,8 @@ export function Products() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {mockCategories.map((cat) => (
-                    <SelectItem key={cat.id} value={cat.name}>
+                  {categories.map((cat: any) => (
+                    <SelectItem key={cat._id} value={cat.name}>
                       {cat.name}
                     </SelectItem>
                   ))}
@@ -450,6 +644,16 @@ export function Products() {
                   <SelectItem value="Inactive">Inactive</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-offer">Offer (%)</Label>
+              <Input
+                id="edit-offer"
+                type="number"
+                placeholder="Enter percentage (e.g., 50)"
+                value={formData.offer}
+                onChange={(e) => setFormData({ ...formData, offer: e.target.value })}
+              />
             </div>
           </div>
           <DialogFooter>

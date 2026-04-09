@@ -1,3 +1,87 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+
+/* Responsive Design System */
+@layer components {
+  /* Small devices (phones) */
+  @media (max-width: 480px) {
+    .container-responsive {
+      @apply px-3;
+    }
+    
+    button:not(.icon-only) {
+      @apply min-h-[44px];
+    }
+    
+    input, textarea, select {
+      @apply min-h-[44px];
+    }
+  }
+
+  /* Medium devices (tablets) */
+  @media (min-width: 481px) and (max-width: 768px) {
+    .container-responsive {
+      @apply px-4;
+    }
+    
+    button:not(.icon-only) {
+      @apply min-h-[40px];
+    }
+    
+    input, textarea, select {
+      @apply min-h-[40px];
+    }
+  }
+
+  /* Large devices (desktop) */
+  @media (min-width: 769px) {
+    .container-responsive {
+      @apply px-6;
+    }
+  }
+}
+
+/* Global responsive improvements */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Ensure proper text rendering */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Mobile-friendly scrolling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #888;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+/* Responsive images */
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Touch-friendly form elements */
+@media (hover: none) and (pointer: coarse) {
+  button, a, input, select, textarea {
+    touch-action: manipulation;
+  }
+}
+

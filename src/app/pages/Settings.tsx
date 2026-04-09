@@ -5,10 +5,20 @@ import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 import { Separator } from "../components/ui/separator";
 import { toast } from "sonner";
+import { useNavigate } from "react-router";
+import { LogOut } from "lucide-react";
 
 export function Settings() {
+  const navigate = useNavigate();
+  
   const handleSaveSettings = () => {
     toast.success("Settings saved successfully");
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('role');
+    localStorage.removeItem('token');
+    navigate('/login');
   };
 
   return (
@@ -199,6 +209,26 @@ export function Settings() {
             </div>
             <Switch />
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Logout Button */}
+      <Card className="shadow-sm border-red-200">
+        <CardHeader>
+          <CardTitle className="text-red-600">Logout</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-gray-500 mb-4">
+            Click the button below to logout from your admin account.
+          </p>
+          <Button
+            variant="destructive"
+            onClick={handleLogout}
+            className="bg-red-600 hover:bg-red-700 text-white"
+          >
+            <LogOut className="w-4 h-4 mr-2" />
+            Logout
+          </Button>
         </CardContent>
       </Card>
     </div>

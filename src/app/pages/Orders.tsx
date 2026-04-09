@@ -30,18 +30,123 @@ import {
   SheetHeader,
   SheetTitle,
 } from "../components/ui/sheet";
-import { Search, Eye, AlertTriangle } from "lucide-react";
-import { mockOrders, Order } from "../utils/mockData";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Search, Eye, AlertTriangle, Trash2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 
 export function Orders() {
-  const [orders, setOrders] = useState(mockOrders);
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [partners, setPartners] = useState<any[]>([]);
+  const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [assignPartnerOpen, setAssignPartnerOpen] = useState(false);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  // Calculate orders for today and total
+  useEffect(() => {
+    fetchOrders();
+    fetchPartners();
+  }, []);
+
+  const fetchOrders = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/orders`);
+      const data = await res.json();
+      if (data && Array.isArray(data)) {
+        setOrders(data.map((o: any) => ({
+          id: o._id,
+          customerName: o.customerName,
+          customerEmail: o.customerEmail || '',
+          address: o.address || '',
+          paymentType: o.paymentType || 'Cash',
+          totalAmount: o.total || 0,
+          status: o.status || 'Pending',
+          createdAt: o.createdAt,
+          items: o.products || [],
+          assignedPartnerId: o.assignedPartnerId,
+          partnerName: o.partnerName || null,
+          partnerPhone: o.partnerPhone || null
+        })));
+      }
+    } catch (err) {
+      console.error('Failed to fetch orders:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchPartners = async () => {
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/partners`);
+      const data = await res.json();
+      if (data && Array.isArray(data)) {
+        setPartners(data.filter((p: any) => p.status === 'Active'));
+      }
+    } catch (err) {
+      console.error('Failed to fetch partners:', err);
+    }
+  };
+
+  const handleStatusChange = async (orderId: string, newStatus: string) => {
+    try {
+      await fetch(`${import.meta.env.VITE_API_URL}/api/orders/${orderId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+    } catch {}
+    setOrders((prevOrders) =>
+      prevOrders.map((order) =>
+        order.id === orderId ? { ...order, status: newStatus as Order["status"] } : order
+      )
+    );
+    toast.success(`Order ${orderId} status updated to ${newStatus}`);
+  };
+
+  const openAssignPartner = (orderId: string) => {
+    setSelectedOrderId(orderId);
+    setAssignPartnerOpen(true);
+  };
+
+  const handleAssignPartner = async (partnerId: string) => {
+    if (!selectedOrderId || !partnerId) return;
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/orders/${selectedOrderId}/assign-partner`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ partnerId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success('Partner assigned successfully');
+        setAssignPartnerOpen(false);
+        setSelectedOrderId(null);
+        fetchOrders();
+      } else {
+        toast.error(data.message || 'Failed to assign partner');
+      }
+    } catch (error) {
+      toast.error('Failed to assign partner');
+      setAssignPartnerOpen(false);
+      setSelectedOrderId(null);
+    }
+  };
+
+  const handleReassign = (orderId: string) => {
+    setSelectedOrderId(orderId);
+    setAssignPartnerOpen(true);
+  };
+
   const getTodaysOrders = () => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -66,17 +171,8 @@ export function Orders() {
     return matchesSearch && matchesStatus;
   });
 
-  const getOrderItemCount = (order: Order) =>
-    order.items.reduce((sum, item) => sum + item.quantity, 0);
-
-  const handleStatusChange = (orderId: string, newStatus: Order["status"]) => {
-    setOrders((prevOrders) =>
-      prevOrders.map((order) =>
-        order.id === orderId ? { ...order, status: newStatus } : order
-      )
-    );
-    toast.success(`Order ${orderId} status updated to ${newStatus}`);
-  };
+  const getOrderItemCount = (order: any) =>
+    order.items.reduce((sum: number, item: any) => sum + (item.quantity || 1), 0);
 
   const handleDeleteOrder = (orderId: string) => {
     setOrders((prevOrders) => prevOrders.filter((order) => order.id !== orderId));
@@ -84,7 +180,7 @@ export function Orders() {
     toast.success(`Order ${orderId} deleted`);
   };
 
-  const addOrderNotification = (order: Order) => {
+  const addOrderNotification = (order: any) => {
     const notification = {
       id: order.id,
       message: `Order #${order.id} received from ${order.customerName}`,
@@ -102,21 +198,25 @@ export function Orders() {
     }
   };
 
-  const handleViewDetails = (order: Order) => {
+  const handleViewDetails = (order: any) => {
     setSelectedOrder(order);
     setIsDetailsOpen(true);
   };
 
-  const getStatusColor = (status: Order["status"]) => {
+  const getStatusColor = (status: string) => {
     switch (status) {
       case "Delivered":
         return "bg-green-500 hover:bg-green-600";
-      case "Processing":
+      case "Confirmed":
         return "bg-blue-500 hover:bg-blue-600";
       case "Pending":
-        return "bg-yellow-500 hover:bg-yellow-600";
+        return "bg-orange-500 hover:bg-orange-600";
       case "Cancelled":
         return "bg-red-500 hover:bg-red-600";
+      case "Packing":
+        return "bg-purple-500 hover:bg-purple-600";
+      case "Order Pickup":
+        return "bg-yellow-500 hover:bg-yellow-600";
       default:
         return "";
     }
@@ -182,7 +282,9 @@ export function Orders() {
               <SelectContent>
                 <SelectItem value="all">All Status</SelectItem>
                 <SelectItem value="Pending">Pending</SelectItem>
-                <SelectItem value="Processing">Processing</SelectItem>
+                <SelectItem value="Confirmed">Confirmed</SelectItem>
+                <SelectItem value="Packing">Packing</SelectItem>
+                <SelectItem value="Order Pickup">Order Pickup</SelectItem>
                 <SelectItem value="Delivered">Delivered</SelectItem>
                 <SelectItem value="Cancelled">Cancelled</SelectItem>
               </SelectContent>
@@ -201,38 +303,64 @@ export function Orders() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Order ID</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Payment</TableHead>
-                  <TableHead>Amount</TableHead>
-                  <TableHead>Items</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
+                  <TableHead className="min-w-[100px]">Order ID</TableHead>
+                  <TableHead className="min-w-[120px]">Customer</TableHead>
+                  <TableHead className="min-w-[80px]">Payment</TableHead>
+                  <TableHead className="min-w-[80px]">Amount</TableHead>
+                  <TableHead className="min-w-[60px]">Items</TableHead>
+                  <TableHead className="min-w-[100px]">Partner</TableHead>
+                  <TableHead className="min-w-[100px]">Status</TableHead>
+                  <TableHead className="min-w-[120px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredOrders.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8 text-gray-500">
+                    <TableCell colSpan={8} className="text-center py-8 text-gray-500">
                       No orders found
                     </TableCell>
                   </TableRow>
                 ) : (
                   filteredOrders.map((order) => (
                     <TableRow key={order.id}>
-                      <TableCell className="font-medium">{order.id}</TableCell>
+                      <TableCell className="font-medium text-xs">{order.id.slice(-8)}</TableCell>
                       <TableCell>
-                        <div>
-                          <div className="font-medium">{order.customerName}</div>
-                          <div className="text-sm text-gray-500">{order.customerEmail}</div>
+                        <div className="min-w-0">
+                          <div className="font-medium text-sm truncate">{order.customerName}</div>
+                          <div className="text-xs text-gray-500 truncate">{order.customerEmail}</div>
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">{order.paymentType}</Badge>
+                        <Badge variant="outline" className="text-xs">{order.paymentType}</Badge>
                       </TableCell>
-                      <TableCell className="font-medium">₹{order.totalAmount.toLocaleString()}</TableCell>
+                      <TableCell className="font-medium text-sm">₹{order.totalAmount.toLocaleString()}</TableCell>
                       <TableCell className="text-sm text-gray-600">
-                        {getOrderItemCount(order)} item(s)
+                        {getOrderItemCount(order)}
+                      </TableCell>
+                      <TableCell>
+                        {order.assignedPartnerId ? (
+                          <div className="flex items-center gap-2">
+                            <Badge className="bg-blue-100 text-blue-700">
+                              {order.partnerName || partners.find(p => p._id === order.assignedPartnerId)?.name || 'Assigned'}
+                            </Badge>
+                            <Button 
+                              size="sm" 
+                              variant="outline"
+                              className="h-6 text-xs"
+                              onClick={() => handleReassign(order.id)}
+                            >
+                              Reassign
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button 
+                            size="sm" 
+                            variant="outline"
+                            onClick={() => openAssignPartner(order.id)}
+                          >
+                            Assign
+                          </Button>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Select
@@ -241,36 +369,40 @@ export function Orders() {
                             handleStatusChange(order.id, value as Order["status"])
                           }
                         >
-                          <SelectTrigger className="w-[140px]">
-                            <Badge className={getStatusColor(order.status)}>
+                          <SelectTrigger className="w-[120px] h-8">
+                            <Badge className={`text-xs ${getStatusColor(order.status)}`}>
                               {order.status}
                             </Badge>
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="Pending">Pending</SelectItem>
-                            <SelectItem value="Processing">Processing</SelectItem>
+                            <SelectItem value="Confirmed">Confirmed</SelectItem>
+                            <SelectItem value="Packing">Packing</SelectItem>
+                            <SelectItem value="Order Pickup">Order Pickup</SelectItem>
                             <SelectItem value="Delivered">Delivered</SelectItem>
                             <SelectItem value="Cancelled">Cancelled</SelectItem>
                           </SelectContent>
                         </Select>
                       </TableCell>
-                      <TableCell className="flex gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleViewDetails(order)}
-                        >
-                          <Eye className="w-4 h-4 mr-2" />
-                          View
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeleteOrder(order.id)}
-                          className="text-red-600 hover:bg-red-50"
-                        >
-                          Delete
-                        </Button>
+                      <TableCell>
+                        <div className="flex gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-1"
+                            onClick={() => handleViewDetails(order)}
+                          >
+                            <Eye className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-1 text-red-600 hover:bg-red-50"
+                            onClick={() => handleDeleteOrder(order.id)}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))
@@ -283,8 +415,8 @@ export function Orders() {
 
       {/* Order Details Drawer */}
       <Sheet open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
-        <SheetContent className="overflow-y-auto sm:max-w-lg">
-          <SheetHeader>
+        <SheetContent className="overflow-y-auto w-full sm:max-w-lg">
+          <SheetHeader className="pb-2">
             <SheetTitle>Order Details</SheetTitle>
             <SheetDescription>
               Complete information about this order
@@ -292,69 +424,67 @@ export function Orders() {
           </SheetHeader>
 
           {selectedOrder && (
-            <div className="mt-6 space-y-6">
+            <div className="mt-4 space-y-4">
               {/* Order Info */}
               <div>
-                <h3 className="mb-3">Order Information</h3>
-                <div className="space-y-2 bg-gray-50 p-4 rounded-lg">
+                <h3 className="text-sm font-semibold mb-2">Order Information</h3>
+                <div className="space-y-2 bg-gray-50 p-3 rounded-lg text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-600">Order ID:</span>
-                    <span className="font-medium">{selectedOrder.id}</span>
+                    <span className="font-medium text-xs">{selectedOrder.id.slice(-8)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600">Date:</span>
-                    <span className="font-medium">
-                      {new Date(selectedOrder.createdAt).toLocaleDateString()}
-                    </span>
+                    <span className="font-medium">{new Date(selectedOrder.createdAt).toLocaleDateString()}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600">Status:</span>
-                    <Badge className={getStatusColor(selectedOrder.status)}>
+                    <Badge className={`text-xs ${getStatusColor(selectedOrder.status)}`}>
                       {selectedOrder.status}
                     </Badge>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-600">Payment:</span>
-                    <Badge variant="outline">{selectedOrder.paymentType}</Badge>
+                    <Badge variant="outline" className="text-xs">{selectedOrder.paymentType}</Badge>
                   </div>
                 </div>
               </div>
 
               {/* Customer Info */}
               <div>
-                <h3 className="mb-3">Customer Information</h3>
-                <div className="space-y-2 bg-gray-50 p-4 rounded-lg">
+                <h3 className="text-sm font-semibold mb-2">Customer</h3>
+                <div className="space-y-2 bg-gray-50 p-3 rounded-lg text-sm">
                   <div>
                     <span className="text-gray-600">Name:</span>
                     <div className="font-medium">{selectedOrder.customerName}</div>
                   </div>
                   <div>
                     <span className="text-gray-600">Email:</span>
-                    <div className="font-medium">{selectedOrder.customerEmail}</div>
+                    <div className="font-medium text-xs truncate">{selectedOrder.customerEmail}</div>
                   </div>
                   <div>
-                    <span className="text-gray-600">Delivery Address:</span>
-                    <div className="font-medium">{selectedOrder.address}</div>
+                    <span className="text-gray-600">Address:</span>
+                    <div className="font-medium text-xs">{selectedOrder.address || "N/A"}</div>
                   </div>
                 </div>
               </div>
 
               {/* Order Items */}
               <div>
-                <h3 className="mb-3">Order Items</h3>
+                <h3 className="text-sm font-semibold mb-2">Items ({selectedOrder.items.length})</h3>
                 <div className="space-y-2">
                   {selectedOrder.items.map((item, index) => (
                     <div
                       key={index}
-                      className="flex justify-between items-start bg-gray-50 p-3 rounded-lg"
+                      className="flex justify-between items-start bg-gray-50 p-2 rounded-lg text-sm"
                     >
-                      <div>
-                        <div className="font-medium">{item.productName}</div>
-                        <div className="text-sm text-gray-600">
-                          Qty: {item.quantity} × ₹{item.price.toLocaleString()}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-sm truncate">{item.productName}</div>
+                        <div className="text-xs text-gray-600">
+                          {item.quantity} × ₹{item.price.toLocaleString()}
                         </div>
                       </div>
-                      <div className="font-medium">
+                      <div className="font-medium text-sm whitespace-nowrap ml-2">
                         ₹{(item.quantity * item.price).toLocaleString()}
                       </div>
                     </div>
@@ -364,8 +494,8 @@ export function Orders() {
 
               {/* Price Breakdown */}
               <div>
-                <h3 className="mb-3">Price Breakdown</h3>
-                <div className="space-y-2 bg-gray-50 p-4 rounded-lg">
+                <h3 className="text-sm font-semibold mb-2">Total</h3>
+                <div className="space-y-2 bg-gray-50 p-3 rounded-lg text-sm">
                   <div className="flex justify-between">
                     <span className="text-gray-600">Subtotal:</span>
                     <span className="font-medium">₹{selectedOrder.totalAmount.toLocaleString()}</span>
@@ -383,7 +513,7 @@ export function Orders() {
 
               {/* Status Update */}
               <div>
-                <h3 className="mb-3">Update Status</h3>
+                <h3 className="text-sm font-semibold mb-2">Update Status</h3>
                 <Select
                   value={selectedOrder.status}
                   onValueChange={(value) => {
@@ -397,7 +527,9 @@ export function Orders() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Pending">Pending</SelectItem>
-                    <SelectItem value="Processing">Processing</SelectItem>
+                    <SelectItem value="Confirmed">Confirmed</SelectItem>
+                    <SelectItem value="Packing">Packing</SelectItem>
+                    <SelectItem value="Order Pickup">Order Pickup</SelectItem>
                     <SelectItem value="Delivered">Delivered</SelectItem>
                     <SelectItem value="Cancelled">Cancelled</SelectItem>
                   </SelectContent>
@@ -407,6 +539,36 @@ export function Orders() {
           )}
         </SheetContent>
       </Sheet>
+
+      <Dialog open={assignPartnerOpen} onOpenChange={setAssignPartnerOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Assign Partner</DialogTitle>
+            <DialogDescription>
+              Select an active partner for this order
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-4 max-h-60 overflow-y-auto">
+            {partners.length === 0 ? (
+              <p className="text-center text-gray-500 py-4">No active partners available</p>
+            ) : (
+              partners.map(partner => (
+                <button
+                  key={partner._id}
+                  onClick={() => handleAssignPartner(partner._id)}
+                  className="w-full text-left p-3 rounded-lg border hover:bg-gray-50 transition"
+                >
+                  <div className="font-medium">{partner.name}</div>
+                  <div className="text-sm text-gray-500">{partner.phone}</div>
+                </button>
+              ))
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAssignPartnerOpen(false)}>Cancel</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
